@@ -10,7 +10,6 @@ on:
       - 'kiroku-android-fixed.zip'
       - 'kiroku-android-source.zip'
       - 'kiroku-android/**'
-      - 'kiroku-patches/**'
       - 'app/**'
 permissions:
   contents: read
@@ -43,15 +42,6 @@ jobs:
             echo "No Kiroku Android project or source archive found." >&2
             exit 1
           fi
-      - name: Apply camera and film pipeline patches
-        shell: bash
-        run: |
-          DEST="$PROJECT_DIR/app/src/main/java/com/kiroku/camera"
-          mkdir -p "$DEST"
-          cp kiroku-patches/com/kiroku/camera/RawDeveloper.kt "$DEST/RawDeveloper.kt"
-          cp kiroku-patches/com/kiroku/camera/FilmRecipe.kt "$DEST/FilmRecipe.kt"
-          cp kiroku-patches/com/kiroku/camera/MainActivity.kt "$DEST/MainActivity.kt"
-          echo "Applied preview geometry, RAW grain, halation, and film recipe updates."
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
