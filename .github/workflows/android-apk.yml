@@ -42,6 +42,17 @@ jobs:
             echo "No Kiroku Android project or source archive found." >&2
             exit 1
           fi
+      - name: Inspect camera source for engineering review
+        shell: bash
+        run: |
+          echo "=== PROJECT FILES ==="
+          find "$PROJECT_DIR/app/src/main" -type f | sort
+          for file in "$PROJECT_DIR"/app/src/main/java/com/kiroku/camera/MainActivity.kt "$PROJECT_DIR"/app/src/main/java/com/kiroku/camera/RawDeveloper.kt "$PROJECT_DIR"/app/src/main/java/com/kiroku/camera/FilmRecipe.kt; do
+            if [ -f "$file" ]; then
+              echo "=== SOURCE: $file ==="
+              sed -n '1,1000p' "$file"
+            fi
+          done
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
