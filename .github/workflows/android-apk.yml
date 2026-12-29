@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - '.github/workflows/android-apk.yml'
+      - 'kiroku-android-0.5.0-source.zip'
       - 'kiroku-android-0.4.0-source.zip'
       - 'kiroku-android-fixed.zip'
       - 'kiroku-android-source.zip'
@@ -21,7 +22,10 @@ jobs:
       - name: Locate and unpack Android project
         shell: bash
         run: |
-          if [ -f kiroku-android-0.4.0-source.zip ]; then
+          if [ -f kiroku-android-0.5.0-source.zip ]; then
+            unzip -q -o kiroku-android-0.5.0-source.zip
+            echo "PROJECT_DIR=kiroku-android" >> "$GITHUB_ENV"
+          elif [ -f kiroku-android-0.4.0-source.zip ]; then
             unzip -q -o kiroku-android-0.4.0-source.zip
             echo "PROJECT_DIR=kiroku-android" >> "$GITHUB_ENV"
           elif [ -f kiroku-android-fixed.zip ]; then
@@ -63,7 +67,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Kiroku-0.4.0-Android-APK
+          name: Kiroku-0.5.0-Android-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
