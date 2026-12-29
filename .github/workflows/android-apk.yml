@@ -3,6 +3,12 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
+    paths:
+      - 'kiroku-android-0.4.0-source.zip'
+      - 'kiroku-android-fixed.zip'
+      - 'kiroku-android-source.zip'
+      - 'kiroku-android/**'
+      - 'app/**'
 permissions:
   contents: read
 jobs:
@@ -11,10 +17,13 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Unpack source archive (if uploaded as one file)
+      - name: Locate and unpack Android project
         shell: bash
         run: |
-          if [ -f kiroku-android-fixed.zip ]; then
+          if [ -f kiroku-android-0.4.0-source.zip ]; then
+            unzip -q -o kiroku-android-0.4.0-source.zip
+            echo "PROJECT_DIR=kiroku-android" >> "$GITHUB_ENV"
+          elif [ -f kiroku-android-fixed.zip ]; then
             unzip -q -o kiroku-android-fixed.zip
             echo "PROJECT_DIR=kiroku-android" >> "$GITHUB_ENV"
           elif [ -f kiroku-android-source.zip ]; then
@@ -25,7 +34,7 @@ jobs:
           elif [ -f app/build.gradle.kts ]; then
             echo "PROJECT_DIR=." >> "$GITHUB_ENV"
           else
-            echo "Could not find the Kiroku Android Gradle project" >&2
+            echo "No Kiroku Android project or source archive found." >&2
             exit 1
           fi
       - name: Set up JDK 17
@@ -37,32 +46,21 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Accept licenses and install Android SDK packages
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Accept licenses and install SDK packages
         shell: bash
         run: |
-          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
-          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
-          fi
-          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0'
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Build installable debug APK
-        run: gradle -p "$PROJECT_DIR" assembleDebug --no-daemon
-      - name: Verify APK exists and report size
+        run: gradle -p "$PROJECT_DIR" assembleDebug --no-daemon --stacktrace
+      - name: Verify APK
         run: test -s "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" && ls -lh "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-      - name: Upload installable APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Kiroku-Camera-Android-APK
+          name: Kiroku-0.4.0-Android-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload source archive for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: Kiroku-Android-Source-Archive
-          path: kiroku-android-fixed.zip
           if-no-files-found: error
           retention-days: 14
