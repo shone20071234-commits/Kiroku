@@ -11,6 +11,7 @@ on:
       - 'kiroku-android-source.zip'
       - 'kiroku-android/**'
       - 'app/**'
+      - 'kiroku-camera-fixes.patch'
 permissions:
   contents: read
 jobs:
@@ -42,6 +43,10 @@ jobs:
             echo "No Kiroku Android project or source archive found." >&2
             exit 1
           fi
+      - name: Apply camera pipeline corrections
+        shell: bash
+        run: |
+          patch --batch --forward -p1 -d "$PROJECT_DIR/app/src/main" < "$GITHUB_WORKSPACE/kiroku-camera-fixes.patch"
       - name: Package camera source for review
         shell: bash
         run: |
