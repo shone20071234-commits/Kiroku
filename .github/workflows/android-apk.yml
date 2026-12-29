@@ -45,11 +45,8 @@ jobs:
       - name: Package camera source for review
         shell: bash
         run: |
-          mkdir -p /tmp/kiroku-source
-          find "$PROJECT_DIR/app/src/main" -type f | grep -E '/(MainActivity|RawDeveloper|FilmRecipe)\\.kt$|\\.xml$' | while IFS= read -r f; do
-            mkdir -p "/tmp/kiroku-source/$(dirname "$f")"
-            cp "$f" "/tmp/kiroku-source/$f"
-          done
+          mkdir -p /tmp/kiroku-source/main
+          cp -a "$PROJECT_DIR/app/src/main/." /tmp/kiroku-source/main/
           tar -czf kiroku-camera-source.tar.gz -C /tmp/kiroku-source .
       - name: Upload camera source review artifact
         uses: actions/upload-artifact@v4
