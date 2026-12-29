@@ -10,6 +10,7 @@ on:
       - 'kiroku-android-fixed.zip'
       - 'kiroku-android-source.zip'
       - 'kiroku-android/**'
+      - 'kiroku-patches/**'
       - 'app/**'
 permissions:
   contents: read
@@ -42,15 +43,14 @@ jobs:
             echo "No Kiroku Android project or source archive found." >&2
             exit 1
           fi
-      - name: Inspect camera source for engineering review
+      - name: Apply camera and film pipeline patches
         shell: bash
         run: |
-          echo "=== PROJECT FILES ==="
-          find "$PROJECT_DIR/app/src/main" -type f | sort
-          find "$PROJECT_DIR/app/src/main" -type f \( -name '*.kt' -o -name '*.java' \) -print0 | while IFS= read -r -d '' file; do
-            echo "=== SOURCE: $file ==="
-            sed -n '1,1200p' "$file"
-          done
+          DEST="$PROJECT_DIR/app/src/main/java/com/kiroku/camera"
+          mkdir -p "$DEST"
+          cp kiroku-patches/com/kiroku/camera/RawDeveloper.kt "$DEST/RawDeveloper.kt"
+          cp kiroku-patches/com/kiroku/camera/FilmRecipe.kt "$DEST/FilmRecipe.kt"
+          echo "Applied RAW grain, halation, and film recipe updates."
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
