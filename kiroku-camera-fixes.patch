@@ -1,0 +1,186 @@
+--- a/java/com/kiroku/camera/FilmRecipe.kt
++++ b/java/com/kiroku/camera/FilmRecipe.kt
+@@ -1,6 +1,6 @@
+ package com.kiroku.camera
+ 
+-/** Creative rendering profiles. These are openly-labelled approximations, not Fujifilm firmware profiles. */
++/** Creative rendering profiles; these are original film-inspired looks, not manufacturer presets. */
+ data class FilmRecipe(
+     val name: String,
+     val saturation: Float,
+@@ -8,17 +8,20 @@
+     val warmth: Float = 0f,
+     val greenBias: Float = 0f,
+     val grain: Float = 0f,
+-    val halation: Float = 0f
++    val halation: Float = 0f,
++    val fade: Float = 0f,
++    val shadowCool: Float = 0f,
++    val highlightWarm: Float = 0f
+ ) {
+     companion object {
+         val presets = listOf(
+-            FilmRecipe("Provia · Standard", 1.02f, 1.01f, grain = .010f),
+-            FilmRecipe("Velvia · Vivid", 1.22f, 1.08f, warmth = .008f, grain = .008f),
+-            FilmRecipe("Astia · Soft", 1.04f, .94f, warmth = .012f, grain = .012f),
+-            FilmRecipe("Classic Chrome · inspired", .84f, 1.08f, warmth = -.010f, greenBias = .008f, grain = .014f, halation = .075f),
+-            FilmRecipe("Classic Negative · inspired", .94f, 1.10f, warmth = .016f, greenBias = -.006f, grain = .018f, halation = .11f),
+-            FilmRecipe("Acros · Mono", 0f, 1.08f, grain = .022f),
+-            FilmRecipe("Eterna · Soft Cinema", .80f, .90f, warmth = .006f, grain = .012f, halation = .14f)
++            FilmRecipe("Provia · Standard", 1.02f, 1.01f, grain = .012f, fade = .006f),
++            FilmRecipe("Velvia · Vivid", 1.24f, 1.10f, warmth = .008f, grain = .010f, highlightWarm = .012f),
++            FilmRecipe("Astia · Soft", 1.06f, .94f, warmth = .012f, grain = .018f, fade = .018f, highlightWarm = .018f),
++            FilmRecipe("Classic Chrome · inspired", .82f, 1.10f, warmth = -.010f, greenBias = .008f, grain = .026f, halation = .22f, fade = .025f, shadowCool = .025f, highlightWarm = .018f),
++            FilmRecipe("Classic Negative · inspired", .96f, 1.12f, warmth = .014f, greenBias = -.008f, grain = .030f, halation = .28f, fade = .012f, shadowCool = .012f, highlightWarm = .035f),
++            FilmRecipe("Acros · Mono", 0f, 1.12f, grain = .038f, fade = .008f),
++            FilmRecipe("Eterna · Soft Cinema", .78f, .92f, warmth = .006f, grain = .022f, halation = .30f, fade = .035f, shadowCool = .018f, highlightWarm = .025f)
+         )
+     }
+ }
+--- a/java/com/kiroku/camera/MainActivity.kt
++++ b/java/com/kiroku/camera/MainActivity.kt
+@@ -460,14 +460,23 @@
+         val cy = bh / 2f
+         val tx = viewWidth / 2f - scale * (c * cx - sn * cy)
+         val ty = viewHeight / 2f - scale * (sn * cx + c * cy)
+-        val matrix = Matrix().apply {
++        // TextureView's transform is expressed in view coordinates. Build the
++        // intuitive buffer-to-view mapping, then invert it for TextureView's
++        // sampling transform. Passing the forward matrix here causes severe
++        // zoom/crop and apparent stretching on some devices.
++        val bufferToView = Matrix().apply {
+             setValues(floatArrayOf(
+                 scale * c, -scale * sn, tx,
+                 scale * sn, scale * c, ty,
+                 0f, 0f, 1f
+             ))
+         }
+-        texture.setTransform(matrix)
++        val viewToBuffer = Matrix()
++        if (bufferToView.invert(viewToBuffer)) {
++            texture.setTransform(viewToBuffer)
++        } else {
++            texture.setTransform(Matrix())
++        }
+     }
+ 
+     private fun openCamera() {
+@@ -559,6 +568,7 @@
+                         previewRequest = request.build()
+                         s.setRepeatingRequest(previewRequest!!, null, Handler(workerLooper))
+                         mainHandler.post {
++                            configurePreviewTransform(texture.width, texture.height)
+                             shutter.isEnabled = true
+                             status.text = "Sensor ready · ${reader?.width}×${reader?.height} · DNG master + recipe JPEG"
+                             lensLabel.text = cameraLabels.getOrNull(rawCameras.indexOf(cameraId)) ?: "CAMERA MODULE"
+--- a/java/com/kiroku/camera/RawDeveloper.kt
++++ b/java/com/kiroku/camera/RawDeveloper.kt
+@@ -159,11 +159,14 @@
+         val greenBias = recipe.greenBias
+         val grain = recipe.grain
+         val useGrain = grain > 0f
++        val fade = recipe.fade.coerceIn(0f, 0.12f)
++        val shadowCool = recipe.shadowCool.coerceIn(0f, 0.10f)
++        val highlightWarm = recipe.highlightWarm.coerceIn(0f, 0.10f)
+         val isMono = sat == 0f
+         var rngState = (result.get(CaptureResult.SENSOR_TIMESTAMP)?.toInt() ?: 0x1234567) or 1
+-        // A coarse, interpolated monochrome noise field creates clumped silver-halide-
+-        // like texture. Independent per-channel/per-pixel noise reads as digital speckle.
+-        val grainStep = 3
++        // A low-frequency monochrome field is blended with fine monochrome grain.
++        // This avoids both smooth blotches and coloured digital-looking speckle.
++        val grainStep = 5
+         val grainW = (w + grainStep - 1) / grainStep + 1
+         val grainH = (h + grainStep - 1) / grainStep + 1
+         val grainField = if (useGrain) FloatArray(grainW * grainH) { 
+@@ -257,15 +260,16 @@
+                     b = luma + (b - luma) * sat
+                 }
+ 
+-                // Contrast + warmth / green bias
+-                r = ((r - 0.5f) * con + 0.5f + warmth).coerceIn(0f, 1f)
+-                g = ((g - 0.5f) * con + 0.5f + greenBias).coerceIn(0f, 1f)
+-                b = ((b - 0.5f) * con + 0.5f - warmth).coerceIn(0f, 1f)
+-
+-                // Fast inline xorshift grain (avoids Random.nextFloat overhead on 12 MP)
++                // Stock-like split toning and a gently lifted print toe.
++                val shadowWeight = (1f - luma).coerceIn(0f, 1f).pow(2f)
++                val highlightWeight = luma.coerceIn(0f, 1f).pow(2f)
++                r = (r * (1f - fade) + fade * 0.035f + shadowCool * shadowWeight + highlightWarm * highlightWeight + warmth).coerceIn(0f, 1f)
++                g = (g * (1f - fade) + fade * 0.035f - shadowCool * 0.18f * shadowWeight + greenBias + highlightWarm * 0.34f * highlightWeight).coerceIn(0f, 1f)
++                b = (b * (1f - fade) + fade * 0.045f + shadowCool * 0.72f * shadowWeight - warmth + highlightWarm * 0.08f * highlightWeight).coerceIn(0f, 1f)
++
++                // Fine + clustered monochrome silver-grain. A single luminance offset
++                // keeps the texture neutral instead of producing red/green/blue pixels.
+                 if (useGrain) {
+-                    // Luminance-dependent monochrome grain: restrained in deep shadows/highlights,
+-                    // strongest through the mid-tones, unlike uniform digital RGB speckle.
+                     val gx = x / grainStep
+                     val gy = y / grainStep
+                     val fx = (x % grainStep) / grainStep.toFloat()
+@@ -276,9 +280,13 @@
+                     val d = grainField[(gy + 1) * grainW + gx + 1]
+                     val top = a + (bb0 - a) * fx
+                     val bottom = cc0 + (d - cc0) * fx
+-                    val random = top + (bottom - top) * fy
+-                    val midtoneWeight = (luma * (1f - luma) * 4f).coerceIn(0f, 1f)
+-                    val n = random * grain * (0.30f + 0.70f * midtoneWeight)
++                    val coarse = top + (bottom - top) * fy
++                    rngState = rngState xor (rngState shl 13)
++                    rngState = rngState xor (rngState ushr 17)
++                    rngState = rngState xor (rngState shl 5)
++                    val fine = ((rngState ushr 8) and 0xFFFF) / 32767.5f - 1f
++                    val midtoneWeight = (luma * (1f - luma) * 4f).coerceIn(0.12f, 1f)
++                    val n = (coarse * 0.34f + fine * 0.66f) * grain * midtoneWeight
+                     r = (r + n).coerceIn(0f, 1f)
+                     g = (g + n).coerceIn(0f, 1f)
+                     b = (b + n).coerceIn(0f, 1f)
+@@ -291,11 +299,10 @@
+             }
+         }
+ 
+-        // Halation: isolate only the brightest highlights, downsample the mask,
+-        // apply a broad separable Gaussian blur, then composite a restrained warm glow.
+-        // This produces a soft halo rather than the harsh 3x3 pixel outline of v0.4.
++        // Halation: build a soft threshold mask around bright light sources, blur it
++        // over a wider radius, then add an amber-red glow around (not just on) highlights.
+         if (recipe.halation > 0f && w > 8 && h > 8) {
+-            val step = 4
++            val step = 6
+             val gw = (w + step - 1) / step
+             val gh = (h + step - 1) / step
+             val mask = FloatArray(gw * gh)
+@@ -310,7 +317,8 @@
+                     val gg0 = ((color ushr 8) and 255) / 255f
+                     val bb0 = (color and 255) / 255f
+                     val lum = 0.2126f * rr + 0.7152f * gg0 + 0.0722f * bb0
+-                    sum += ((lum - 0.78f) / 0.22f).coerceIn(0f, 1f)
++                    val threshold = ((lum - 0.66f) / 0.30f).coerceIn(0f, 1f)
++                    sum += threshold * threshold * (3f - 2f * threshold)
+                     count++
+                 }
+                 mask[gy * gw + gx] = if (count == 0) 0f else sum / count
+@@ -328,7 +336,7 @@
+                 for (k in -4..4) value += horizontal[(y + k).coerceIn(0, gh - 1) * gw + x] * kernel[k + 4]
+                 blurred[y * gw + x] = value
+             }
+-            val strength = recipe.halation.coerceIn(0f, 0.22f)
++            val strength = recipe.halation.coerceIn(0f, 0.38f)
+             for (y in 0 until h) for (x in 0 until w) {
+                 val gx = (x / step).coerceAtMost(gw - 1)
+                 val gy = (y / step).coerceAtMost(gh - 1)
+@@ -342,10 +350,10 @@
+                 if (glow > 0.001f) {
+                     val idx = y * w + x
+                     val color = pixels[idx]
+-                    val add = (glow * 255f).toInt().coerceAtMost(34)
++                    val add = (glow * 255f).toInt().coerceAtMost(72)
+                     val rr = (((color ushr 16) and 255) + add).coerceAtMost(255)
+-                    val gg0 = (((color ushr 8) and 255) + (add * 0.34f).toInt()).coerceAtMost(255)
+-                    val bb0 = ((color and 255) + (add * 0.07f).toInt()).coerceAtMost(255)
++                    val gg0 = (((color ushr 8) and 255) + (add * 0.42f).toInt()).coerceAtMost(255)
++                    val bb0 = ((color and 255) + (add * 0.12f).toInt()).coerceAtMost(255)
+                     pixels[idx] = (0xFF shl 24) or (rr shl 16) or (gg0 shl 8) or bb0
+                 }
+             }
+         }
