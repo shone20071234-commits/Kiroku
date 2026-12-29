@@ -50,7 +50,8 @@ jobs:
           mkdir -p "$DEST"
           cp kiroku-patches/com/kiroku/camera/RawDeveloper.kt "$DEST/RawDeveloper.kt"
           cp kiroku-patches/com/kiroku/camera/FilmRecipe.kt "$DEST/FilmRecipe.kt"
-          echo "Applied RAW grain, halation, and film recipe updates."
+          cp kiroku-patches/com/kiroku/camera/MainActivity.kt "$DEST/MainActivity.kt"
+          echo "Applied preview geometry, RAW grain, halation, and film recipe updates."
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
