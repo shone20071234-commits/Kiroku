@@ -1,0 +1,56 @@
+name: Build Kiroku APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Unpack source archive (if uploaded as one file)
+        shell: bash
+        run: |
+          if [ -f kiroku-android-fixed.zip ]; then
+            unzip -q -o kiroku-android-fixed.zip
+            echo "PROJECT_DIR=kiroku-android" >> "$GITHUB_ENV"
+          elif [ -f kiroku-android-source.zip ]; then
+            unzip -q -o kiroku-android-source.zip
+            echo "PROJECT_DIR=kiroku-android" >> "$GITHUB_ENV"
+          elif [ -f kiroku-android/app/build.gradle.kts ]; then
+            echo "PROJECT_DIR=kiroku-android" >> "$GITHUB_ENV"
+          elif [ -f app/build.gradle.kts ]; then
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          else
+            echo "Could not find the Kiroku Android Gradle project" >&2
+            exit 1
+          fi
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Accept licenses and install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build installable debug APK
+        run: gradle -p "$PROJECT_DIR" assembleDebug --no-daemon
+      - name: Verify APK exists and report size
+        run: test -s "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" && ls -lh "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kiroku-Camera-Android-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
