@@ -4,6 +4,7 @@ on:
   push:
     branches: [ main ]
     paths:
+      - '.github/workflows/android-apk.yml'
       - 'kiroku-android-0.4.0-source.zip'
       - 'kiroku-android-fixed.zip'
       - 'kiroku-android-source.zip'
