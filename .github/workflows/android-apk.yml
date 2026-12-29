@@ -42,6 +42,22 @@ jobs:
             echo "No Kiroku Android project or source archive found." >&2
             exit 1
           fi
+      - name: Package camera source for review
+        shell: bash
+        run: |
+          mkdir -p /tmp/kiroku-source
+          find "$PROJECT_DIR/app/src/main" -type f \\( -name 'MainActivity.kt' -o -name 'RawDeveloper.kt' -o -name 'FilmRecipe.kt' -o -name '*.xml' \\) -print0 | while IFS= read -r -d '' f; do
+            mkdir -p "/tmp/kiroku-source/$(dirname "$f")"
+            cp "$f" "/tmp/kiroku-source/$f"
+          done
+          tar -czf kiroku-camera-source.tar.gz -C /tmp/kiroku-source .
+      - name: Upload camera source review artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kiroku-Camera-Source-Review
+          path: kiroku-camera-source.tar.gz
+          if-no-files-found: error
+          retention-days: 7
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
